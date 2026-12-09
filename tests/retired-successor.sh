@@ -116,6 +116,4 @@ fetch_manifest >/dev/null 2>&1
 module_in_catalog owner-only && fail "a revoked session kept an operator-only module"
 rm "$TEST_TMP/revoked"
 
-# The cached manifest stays four columns for older binaries.
-[[ "$(awk -F '\t' 'NF { print NF }' "$MANIFEST_FILE" | sort -u)" == 4 ]] || fail "cached manifest is not four columns"
 echo "retired successor tests passed"

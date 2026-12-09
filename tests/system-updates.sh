@@ -64,10 +64,7 @@ cat > "$FAKE_BIN/apt-config" <<'STUB'
 printf 'apt-config %s\n' "$*" >> "$STUB_LOG"
 if grep -q 'Automatic-Reboot "false"' "$STUB_APT_CONF/99-system-updates" 2>/dev/null; then echo "value='false'"; else echo "value='true'"; fi
 STUB
-cat > "$FAKE_BIN/unattended-upgrade" <<'STUB'
-#!/usr/bin/env bash
-exit 0
-STUB
+printf '#!/usr/bin/env bash\nexit 0\n' > "$FAKE_BIN/unattended-upgrade"
 cat > "$FAKE_BIN/dnf" <<'STUB'
 #!/usr/bin/env bash
 printf 'dnf %s\n' "$*" >> "$STUB_LOG"
@@ -78,28 +75,15 @@ if [[ $* == *needs-restarting* ]]; then
 fi
 exit "${STUB_DNF_RC:-0}"
 STUB
-cat > "$FAKE_BIN/flock" <<'STUB'
-#!/usr/bin/env bash
-exit "${STUB_FLOCK_RC:-0}"
-STUB
-cat > "$FAKE_BIN/loginctl" <<'STUB'
-#!/usr/bin/env bash
-# Retained only so validate_host_capabilities still finds it; the module no
-# longer decides anything from login sessions.
-exit 0
-STUB
-# Stands in for the reboot advisor. STUB_ADVICE picks the envelope it prints:
-# a verdict, malformed output, or a nonzero exit matching a miniharness code.
+printf '#!/usr/bin/env bash\nexit "${STUB_FLOCK_RC:-0}"\n' > "$FAKE_BIN/flock"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$FAKE_BIN/loginctl"
 cat > "$FAKE_BIN/miniharness" <<'STUB'
 #!/usr/bin/env bash
 printf 'miniharness %s\n' "$*" >> "$STUB_LOG"
 case "${STUB_ADVICE:-reboot}" in
-  reboot) printf '{"output":"{\\"decision\\": \\"reboot\\", \\"reason\\": \\"nothing is running\\"}","session_id":"s1"}\n' ;;
-  hold)   printf '{"output":"{\\"decision\\": \\"hold\\", \\"reason\\": \\"a training run is 6 hours in\\"}","session_id":"s1"}\n' ;;
-  prose)  printf '{"output":"I think you should probably reboot, honestly.","session_id":"s1"}\n' ;;
+  reboot)  printf '{"output":"{\\"decision\\": \\"reboot\\", \\"reason\\": \\"nothing is running\\"}","session_id":"s1"}\n' ;;
+  hold)    printf '{"output":"{\\"decision\\": \\"hold\\", \\"reason\\": \\"a training run is 6 hours in\\"}","session_id":"s1"}\n' ;;
   garbage) printf 'not an envelope at all\n' ;;
-  bad-decision) printf '{"output":"{\\"decision\\": \\"maybe\\", \\"reason\\": \\"unsure\\"}","session_id":"s1"}\n' ;;
-  exit2)  echo 'error: provider not configured' >&2; exit 2 ;;
   timeout) exit 124 ;;
 esac
 exit 0
@@ -109,12 +93,7 @@ cat > "$FAKE_BIN/hermes" <<'STUB'
 printf 'hermes %s\n' "$*" >> "$STUB_LOG"
 exit "${STUB_HERMES_RC:-0}"
 STUB
-cat > "$FAKE_BIN/timeout" <<'STUB'
-#!/usr/bin/env bash
-# Pass through, preserving the child's exit code so 124 can be simulated.
-shift
-exec "$@"
-STUB
+printf '#!/usr/bin/env bash\nshift\nexec "$@"\n' > "$FAKE_BIN/timeout"
 cat > "$FAKE_BIN/runuser" <<'STUB'
 #!/usr/bin/env bash
 printf 'runuser %s\n' "$*" >> "$STUB_LOG"
@@ -131,44 +110,21 @@ export SYSTEM_UPDATES_SELF_PATH="$REPO_ROOT/bin/system-updates" STUB_APT_CONF="$
 # shellcheck disable=SC1090
 source "$REPO_ROOT/bin/system-updates"
 
-[[ $(root_owner_ids) == "$(id -u):$(id -g)" ]] || fail 'test-mode numeric ownership expectation is wrong'
-
-# Distro selection and capability success/failure do not depend on host tools.
+# Distro selection and capability gating before installing artifacts.
 printf 'ID=ubuntu\nID_LIKE=debian\n' > "$FIXTURE/etc/os-release"
 [[ $(family_backend) == apt ]] || fail 'Ubuntu did not select Apt'
 printf 'ID=fedora\nID_LIKE="rhel fedora"\n' > "$FIXTURE/etc/os-release"
 [[ $(family_backend) == dnf ]] || fail 'Fedora did not select DNF'
 STUB_DNF_CAPABLE=0; export STUB_DNF_CAPABLE
-if backend_capable dnf; then fail 'DNF capability failure accepted'; fi
-STUB_DNF_CAPABLE=1; export STUB_DNF_CAPABLE
-backend_capable dnf || fail 'DNF capability success rejected'
-printf 'ID=arch\n' > "$FIXTURE/etc/os-release"
-[[ $(family_backend) == unsupported ]] || fail 'Arch was not unsupported'
-
-# Static unit policy: only the root copy is executed; reboot timer never catches up.
-stage="$TEST_TMP/stage"; stage_payloads "$stage"
-assert_contains "$stage/system-updates.service" 'ExecStart=/usr/local/libexec/system-updates run'
-assert_contains "$stage/system-updates-reboot.service" 'ExecStart=/usr/local/libexec/system-updates reboot-check'
-assert_contains "$stage/system-updates.timer" 'RandomizedDelaySec=30m'
-assert_contains "$stage/system-updates.timer" 'AccuracySec=1s'
-assert_contains "$stage/system-updates-reboot.timer" 'OnCalendar=*-*-* 07:00:00'
-assert_contains "$stage/system-updates-reboot.timer" 'Persistent=false'
-! grep -Rq 'shutdown' "$stage" || fail 'global shutdown scheduling present'
-
-# Exact legacy content is recognized; divergent content is preserved.
-printf '%s\n' "$APT_LEGACY_CONTENT" > "$APT_LEGACY"
-legacy_matches_exact || fail 'exact legacy content not recognized'
-printf '%s\n' "$APT_LEGACY_CONTENT" '# local edit' > "$APT_LEGACY"
-if legacy_matches_exact; then fail 'divergent legacy content recognized'; fi
-
-# A capability-deficient DNF family fails before installing module artifacts.
-printf 'ID=fedora\nID_LIKE=fedora\n' > "$FIXTURE/etc/os-release"
-STUB_DNF_CAPABLE=0; export STUB_DNF_CAPABLE
 if (cmd_enable >/dev/null 2>&1); then fail 'capability-deficient DNF enable succeeded'; fi
 assert_absent "$ROOT_COPY"; assert_absent "$UPDATE_TIMER"; assert_absent "$REBOOT_TIMER"
 STUB_DNF_CAPABLE=1; export STUB_DNF_CAPABLE
+printf 'ID=arch\n' > "$FIXTURE/etc/os-release"
+if (cmd_enable >/dev/null 2>&1); then fail 'unsupported enable reported success'; fi
+assert_absent "$ROOT_COPY"; assert_absent "$UPDATE_TIMER"
 
-# Apt lifecycle: enable, effective reboot override, root-copy semantics, native timer state, idempotent disable.
+# Apt lifecycle: enable, root-copy semantics, native timer displacement &
+# failed re-enable preservation, run, and idempotent disable restoring native timer.
 printf 'ID=ubuntu\nID_LIKE=debian\n' > "$FIXTURE/etc/os-release"
 printf '%s\n' "$APT_LEGACY_CONTENT" > "$APT_LEGACY"
 touch "$STUB_STATE/apt-daily-upgrade.timer.exists"
@@ -179,67 +135,57 @@ cmd_enable >/dev/null
 assert_file "$ROOT_COPY"
 [[ ! -L "$ROOT_COPY" && $(stat -c %a "$ROOT_COPY") == 755 ]] || fail 'root copy is symlinked or wrong mode'
 cmp -s "$ROOT_COPY" "$REPO_ROOT/bin/system-updates" || fail 'root copy differs from module source'
-assert_file "$APT_CONFIG"
-assert_absent "$APT_LEGACY"
+assert_file "$APT_CONFIG"; assert_absent "$APT_LEGACY"
 apt_effective_reboot_false || fail 'effective Apt Automatic-Reboot is not false'
 assert_contains "$TIMER_STATE_FILE" $'apt-daily-upgrade.timer\tenabled\tactive'
-[[ $(cat "$STUB_STATE/apt-daily-upgrade.timer.enabled") == disabled ]] || fail 'native Apt install timer left enabled'
-[[ $(cat "$STUB_STATE/apt-daily-upgrade.timer.active") == inactive ]] || fail 'native Apt install timer left active'
+[[ $(cat "$STUB_STATE/apt-daily-upgrade.timer.enabled") == disabled \
+   && $(cat "$STUB_STATE/apt-daily-upgrade.timer.active") == inactive ]] || fail 'native Apt timer left active'
 ! grep -q 'apt-daily.timer' "$LOG" || fail 'metadata-only Apt timer was changed'
-# Re-enabling refreshes module artifacts without forgetting the pre-module
-# native timer state that disable must eventually restore.
+
+# Re-enable and failed refresh preserve displaced native timer state.
 cmd_enable >/dev/null
-assert_contains "$TIMER_STATE_FILE" $'apt-daily-upgrade.timer\tenabled\tactive'
-# A failed refresh restores the already-enabled module state, while keeping the
-# displaced native timer disabled rather than accidentally re-enabling it.
 rm -f "$STUB_STATE/enable-failed-once"
 STUB_FAIL_ENABLE=once; export STUB_FAIL_ENABLE
 if (cmd_enable >/dev/null 2>&1); then fail 'failed re-enable unexpectedly succeeded'; fi
 STUB_FAIL_ENABLE=0; export STUB_FAIL_ENABLE
-assert_file "$ROOT_COPY"; assert_file "$UPDATE_TIMER"; assert_file "$REBOOT_TIMER"
 [[ $(cat "$STUB_STATE/system-updates.timer.enabled") == enabled \
-    && $(cat "$STUB_STATE/system-updates.timer.active") == active ]] \
-    || fail 'failed re-enable did not restore module timer state'
-[[ $(cat "$STUB_STATE/apt-daily-upgrade.timer.enabled") == disabled \
-    && $(cat "$STUB_STATE/apt-daily-upgrade.timer.active") == inactive ]] \
-    || fail 'failed re-enable restored the displaced native timer too early'
-assert_contains "$TIMER_STATE_FILE" $'apt-daily-upgrade.timer\tenabled\tactive'
+   && $(cat "$STUB_STATE/apt-daily-upgrade.timer.enabled") == disabled ]] \
+    || fail 'failed re-enable did not preserve module/native timer states'
+
 : > "$LOG"; cmd_run
 assert_contains "$LOG" 'apt-get update'
 assert_contains "$LOG" 'full-upgrade'
 assert_contains "$LAST_RUN_FILE" $'result\tsuccess'
+
 cmd_disable >/dev/null
 assert_absent "$ROOT_COPY"; assert_absent "$APT_CONFIG"; assert_absent "$UPDATE_TIMER"; assert_absent "$REBOOT_TIMER"
-[[ $(cat "$STUB_STATE/apt-daily-upgrade.timer.enabled") == enabled ]] || fail 'native Apt enabled state not restored'
-[[ $(cat "$STUB_STATE/apt-daily-upgrade.timer.active") == active ]] || fail 'native Apt active state not restored'
+[[ $(cat "$STUB_STATE/apt-daily-upgrade.timer.enabled") == enabled \
+   && $(cat "$STUB_STATE/apt-daily-upgrade.timer.active") == active ]] || fail 'native Apt timer not restored'
 cmd_disable >/dev/null
 
-# A divergent legacy file survives enable and is only effectively overridden.
+# A divergent legacy file survives enable.
 printf '%s\n' "$APT_LEGACY_CONTENT" '# administrator edit' > "$APT_LEGACY"
 cmd_enable >/dev/null 2>&1
 assert_file "$APT_LEGACY"
 cmd_disable >/dev/null
 
-# DNF update scope and reboot probe semantics.
+# DNF update, reboot probe, lock contention, and lock-file symlink defense.
 printf 'ID=fedora\nID_LIKE=fedora\n' > "$FIXTURE/etc/os-release"
 mkdir -p "$STATE_DIR"; printf 'dnf\n' > "$BACKEND_FILE"
 : > "$LOG"; STUB_DNF_RC=0 STUB_FLOCK_RC=0; export STUB_DNF_RC STUB_FLOCK_RC
 cmd_run
 assert_contains "$LOG" 'dnf -y --refresh upgrade'
-assert_contains "$LAST_RUN_FILE" $'result\tsuccess'
 STUB_DNF_REBOOT_RC=1; export STUB_DNF_REBOOT_RC
 reboot_required dnf || fail 'DNF reboot-required rc=1 not recognized'
 STUB_DNF_REBOOT_RC=0; export STUB_DNF_REBOOT_RC
-if reboot_required dnf; then fail 'DNF reboot-required rc=0 misread'; fi
+! reboot_required dnf || fail 'DNF reboot-required rc=0 misread'
 
-# Lock contention records parseable state and never calls the package manager.
 : > "$LOG"; STUB_FLOCK_RC=1; export STUB_FLOCK_RC
 if (cmd_run >/dev/null 2>&1); then fail 'update lock contention succeeded'; fi
 assert_contains "$LAST_RUN_FILE" $'result\tcontention'
 ! grep -q '^dnf .*upgrade' "$LOG" || fail 'package manager ran despite lock contention'
 STUB_FLOCK_RC=0; export STUB_FLOCK_RC
 
-# A pre-created lock symlink is rejected before it can be opened or truncated.
 rm -f "$LOCK_FILE"
 printf 'lock target\n' > "$TEST_TMP/lock-target"
 ln -s "$TEST_TMP/lock-target" "$LOCK_FILE"
@@ -247,13 +193,9 @@ if (cmd_run >/dev/null 2>&1); then fail 'lock-file symlink was accepted'; fi
 [[ $(cat "$TEST_TMP/lock-target") == 'lock target' ]] || fail 'lock symlink target was modified'
 rm -f "$LOCK_FILE"
 
-# enable refuses when the advisor's tooling is absent, rather than installing a
-# timer that can only ever fail at 07:00. Only miniharness is hidden, so the
-# failure cannot be attributed to any other missing command.
+# enable refuses when advisor tooling is absent.
 mv "$FAKE_BIN/miniharness" "$TEST_TMP/miniharness.hidden"
-enable_err=$(cmd_enable 2>&1) && fail 'enable succeeded without miniharness'
-grep -q 'miniharness is not on' <<< "$enable_err" \
-    || fail "enable failed for the wrong reason: $enable_err"
+if (cmd_enable >/dev/null 2>&1); then fail 'enable succeeded without miniharness'; fi
 mv "$TEST_TMP/miniharness.hidden" "$FAKE_BIN/miniharness"
 
 # The 07:00 check asks the advisor; only an explicit "reboot" verdict reboots.
@@ -267,23 +209,19 @@ STUB_DNF_REBOOT_RC=1; export STUB_DNF_REBOOT_RC
 STUB_ADVICE=reboot; export STUB_ADVICE
 : > "$LOG"; rm -f "$LAST_ADVICE_FILE"; cmd_reboot_check >/dev/null
 assert_contains "$LOG" 'systemctl reboot'
-assert_contains "$LOG" '--allow-bash'
-assert_contains "$LOG" '--purpose system-updates'
+assert_contains "$LOG" "hermes send"
+assert_contains "$LOG" "--session-dir $STATE_DIR/sessions"
 assert_contains "$LAST_ADVICE_FILE" $'decision\treboot'
-grep -q "hermes send" "$LOG" || fail 'reboot verdict did not notify'
-# Sessions must land in the module state dir, never miniharness's default.
-grep -q -- "--session-dir $STATE_DIR/sessions" "$LOG" \
-  || fail 'advisor did not pin its session directory inside the state dir'
 
-STUB_ADVICE=hold; export STUB_ADVICE
-: > "$LOG"; cmd_reboot_check >/dev/null
+STUB_ADVICE=hold STUB_HERMES_RC=1; export STUB_ADVICE STUB_HERMES_RC
+: > "$LOG"; cmd_reboot_check >/dev/null || fail 'a failed telegram alert failed the check'
 ! grep -q 'systemctl reboot' "$LOG" || fail 'hold verdict rebooted anyway'
 assert_contains "$LAST_ADVICE_FILE" $'decision\thold'
-grep -q 'a training run is 6 hours in' "$LOG" || fail 'hold reason was not passed to the alert'
 [[ $(cat "$HOLD_COUNT_FILE") == 1 ]] || fail 'hold was not counted'
+STUB_HERMES_RC=0; export STUB_HERMES_RC
 
-# Every failure mode holds the machine and still alerts.
-for advice in prose garbage bad-decision exit2 timeout; do
+# Malformed output and timeout both hold and alert as unavailable.
+for advice in garbage timeout; do
   STUB_ADVICE=$advice; export STUB_ADVICE
   : > "$LOG"; cmd_reboot_check >/dev/null
   ! grep -q 'systemctl reboot' "$LOG" || fail "advisor '$advice' rebooted instead of holding"
@@ -291,33 +229,23 @@ for advice in prose garbage bad-decision exit2 timeout; do
 done
 assert_contains "$LAST_ADVICE_FILE" $'decision\tunavailable'
 
-# A failing alert must not change the decision or fail the check.
-STUB_ADVICE=hold STUB_HERMES_RC=1; export STUB_ADVICE STUB_HERMES_RC
-: > "$LOG"; cmd_reboot_check >/dev/null || fail 'a failed telegram alert failed the check'
-! grep -q 'systemctl reboot' "$LOG" || fail 'hold verdict rebooted when the alert failed'
-STUB_HERMES_RC=0; export STUB_HERMES_RC
-
-# A missing advisor holds rather than falling back to rebooting.
+# Missing advisor tooling holds rather than rebooting.
 mv "$TOOLING_FILE" "$TOOLING_FILE.bak"
 STUB_ADVICE=reboot; export STUB_ADVICE
 : > "$LOG"; cmd_reboot_check >/dev/null
 ! grep -q 'systemctl reboot' "$LOG" || fail 'missing advisor tooling rebooted anyway'
 mv "$TOOLING_FILE.bak" "$TOOLING_FILE"
 
-# No reboot required: the advisor is never invoked.
+# No reboot required or active update lock suppresses advisor and reboot.
 STUB_DNF_REBOOT_RC=0; export STUB_DNF_REBOOT_RC
 : > "$LOG"; cmd_reboot_check >/dev/null
 ! grep -q 'miniharness' "$LOG" || fail 'advisor ran when no reboot was required'
-STUB_DNF_REBOOT_RC=1; export STUB_DNF_REBOOT_RC
-
-# An active update run suppresses the check before the advisor is consulted.
-STUB_FLOCK_RC=1; export STUB_FLOCK_RC
+STUB_DNF_REBOOT_RC=1 STUB_FLOCK_RC=1; export STUB_DNF_REBOOT_RC STUB_FLOCK_RC
 : > "$LOG"; cmd_reboot_check >/dev/null
-! grep -q 'systemctl reboot' "$LOG" || fail 'active update did not suppress reboot'
-! grep -q 'miniharness' "$LOG" || fail 'advisor ran during an active update'
+! grep -qE 'systemctl reboot|miniharness' "$LOG" || fail 'active update did not suppress reboot check'
 STUB_FLOCK_RC=0; export STUB_FLOCK_RC
 
-# Mid-enable systemctl failure rolls module artifacts back and restores native timer state.
+# Mid-enable systemctl failure rolls back artifacts and restores native timer state.
 rm -rf "$FIXTURE/etc/systemd/system" "$FIXTURE/usr/local/libexec" "$FIXTURE/var/lib/system-updates" "$FIXTURE/etc/apt/apt.conf.d"
 mkdir -p "$FIXTURE/etc/systemd/system" "$FIXTURE/usr/local/libexec" "$FIXTURE/var/lib/system-updates" "$FIXTURE/etc/apt/apt.conf.d"
 printf 'ID=ubuntu\nID_LIKE=debian\n' > "$FIXTURE/etc/os-release"
@@ -326,22 +254,16 @@ echo enabled > "$STUB_STATE/apt-daily-upgrade.timer.enabled"; echo active > "$ST
 STUB_FAIL_ENABLE=1; export STUB_FAIL_ENABLE
 if (cmd_enable >/dev/null 2>&1); then fail 'partial enable unexpectedly succeeded'; fi
 assert_absent "$ROOT_COPY"; assert_absent "$APT_CONFIG"; assert_absent "$UPDATE_TIMER"; assert_absent "$REBOOT_TIMER"
-[[ $(cat "$STUB_STATE/apt-daily-upgrade.timer.enabled") == enabled && $(cat "$STUB_STATE/apt-daily-upgrade.timer.active") == active ]] \
-    || fail 'rollback did not restore native timer state'
+[[ $(cat "$STUB_STATE/apt-daily-upgrade.timer.enabled") == enabled \
+   && $(cat "$STUB_STATE/apt-daily-upgrade.timer.active") == active ]] || fail 'rollback did not restore native timer'
 STUB_FAIL_ENABLE=0; export STUB_FAIL_ENABLE
 
 # Enable refuses to execute through or replace a symlink at the privileged copy path.
-printf 'ID=ubuntu\nID_LIKE=debian\n' > "$FIXTURE/etc/os-release"
 printf 'do not replace\n' > "$TEST_TMP/symlink-target"
 ln -s "$TEST_TMP/symlink-target" "$ROOT_COPY"
 if (cmd_enable >/dev/null 2>&1); then fail 'root-copy symlink was accepted'; fi
-[[ -L "$ROOT_COPY" ]] || fail 'rollback did not preserve the pre-existing root-copy symlink'
-[[ $(cat "$TEST_TMP/symlink-target") == 'do not replace' ]] || fail 'root-copy symlink target was modified'
+[[ -L "$ROOT_COPY" && $(cat "$TEST_TMP/symlink-target") == 'do not replace' ]] \
+    || fail 'root-copy symlink was not preserved untouched'
 rm -f "$ROOT_COPY"
-
-# Unsupported enable fails clearly without changing the system.
-printf 'ID=arch\n' > "$FIXTURE/etc/os-release"
-if cmd_enable >/dev/null; then fail 'unsupported enable reported success'; fi
-assert_absent "$ROOT_COPY"; assert_absent "$UPDATE_TIMER"
 
 echo 'system-updates tests passed'

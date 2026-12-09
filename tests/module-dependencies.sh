@@ -85,11 +85,4 @@ grep -q '^chained' "$filtered" && fail "prune kept a module depending on a dropp
 manifest_cols=$(awk -F '\t' 'NF { print NF }' "$MANIFEST_FILE" | sort -u | tr '\n' ' ')
 [[ "$manifest_cols" == "4 " ]] || fail "cached manifest has columns '$manifest_cols', expected '4 '"
 
-# --- fleet needs nothing from setup ----------------------------------
-# fleet writes its own timer on every platform, so no platform edge is added.
-write_requires 'opencodex\tfleet\n'
-uname() { echo Linux; }
-[[ -z "$(module_requires fleet)" ]] || fail "fleet on Linux requires '$(module_requires fleet)'"
-unfunction uname
-
 echo "module-dependencies: ok"

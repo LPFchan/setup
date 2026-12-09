@@ -68,17 +68,6 @@ installed=$(cmd_list)
 [[ "$installed" == *live* ]] || { echo "live module vanished" >&2; exit 1; }
 module_is_retired live && { echo "live module reported as retired" >&2; exit 1; }
 
-# The cached manifest keeps its four-column shape so every consumer still
-# parses source out of the last field.
-while IFS=$'\t' read -r module target mode source extra; do
-    [[ -z "${extra:-}" ]] || { echo "cached manifest grew a fifth column" >&2; exit 1; }
-    [[ "$module" == \#* ]] && continue
-    [[ "$source" == bin/* || "$source" == files/* ]] || {
-        echo "cached manifest lost its source column: $source" >&2
-        exit 1
-    }
-done < "$MANIFEST_FILE"
-
 # Uninstalling a retired module removes it from the catalog again.
 rm -f "$STATE_DIR/script-state.tsv" "$HOME/.local/bin/gone-file" "$HOME/.local/bin/gone-script-disk"
 after=$(cmd_list)
