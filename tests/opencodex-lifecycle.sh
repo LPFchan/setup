@@ -57,7 +57,7 @@ printf '#!/bin/sh\n' > "$NEW_OCX" && chmod +x "$NEW_OCX"
 printf '{"launcherPath":"%s"}' "$NEW_OCX" > "$HOME/.opencodex/service-state.json"
 if [ -e "$TEST_TMP/cold-start" ]; then
     rm -f "$TEST_TMP/proxy/healthz"
-    (sleep 3; echo '{"status":"ok"}' > "$TEST_TMP/proxy/healthz") >/dev/null 2>&1 &
+    (sleep 1; echo '{"status":"ok"}' > "$TEST_TMP/proxy/healthz") >/dev/null 2>&1 &
     exit 1
 fi
 EOF

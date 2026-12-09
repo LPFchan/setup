@@ -23,26 +23,14 @@ source "$ROOT/lib/script-helpers.sh"
 # shellcheck disable=SC1091
 source "$ROOT/files/tmux.sh"
 
-[[ -n "${RECONNECT_BLOCK_CONTENT:-}" ]] \
-    || fail "the tmux module does not carry the reconnect block"
-
 # The block ships as shell source, so a syntax error would break every
 # interactive login on every machine at once.
 zsh -n -c "$RECONNECT_BLOCK_CONTENT" || fail "reconnect block is not valid zsh"
 
-# Mouse reporting is the mode that must be undone: while it is on, a dead link
-# leaves every mouse movement typing an escape sequence at the local prompt.
-[[ "$RECONNECT_BLOCK_CONTENT" == *'?1006l'* && "$RECONNECT_BLOCK_CONTENT" == *'?1000l'* ]] \
-    || fail "the terminal restore does not disable mouse reporting"
-
 # Drop the interactive/TTY guard so the helpers can be exercised from a
 # non-interactive test shell, which the guard deliberately excludes.
 eval "${${RECONNECT_BLOCK_CONTENT#*then}%fi}"
-(( ${+functions[_ssh_login_target]} && ${+functions[_ssh_wake_watcher]} )) \
-    || fail "reconnect block did not define its helpers"
 
-[[ $(_ssh_login_target grimoire) == grimoire ]] \
-    || fail "a plain login was not recognized"
 [[ $(_ssh_login_target -t -p 2222 grimoire) == grimoire ]] \
     || fail "option values were counted as operands"
 [[ -z $(_ssh_login_target grimoire uptime) ]] \

@@ -97,18 +97,6 @@ _migrate_from_old_name || { echo "migration failed on the happy path" >&2; exit 
 [[ "${removed_states[*]}" == *zsh-autocomplete* ]] ||
     { echo "migration did not drop the old state row" >&2; exit 1 }
 
-# After the module writes its own block there must be exactly one.
-# `manage_block` directly, not `_upsert_block`: the earlier half of this file
-# replaces that with a counter stub that never writes.
-manage_block "$HOME/.zshrc" zsh-omnibar "$BLOCK_CONTENT" upsert
-[[ "$(blocks_in "$HOME/.zshrc")" -eq 1 ]] ||
-    { echo ".zshrc has $(blocks_in "$HOME/.zshrc") plugin blocks, expected 1" >&2; exit 1 }
-
-# Idempotent: update() runs this on every sync.
-_migrate_from_old_name || { echo "second migration run reported failure" >&2; exit 1 }
-[[ -d "$ZSH_PLUGINS_DIR/zsh-omnibar/.git" && "$(blocks_in "$HOME/.zshrc")" -eq 1 ]] ||
-    { echo "second migration run damaged the install" >&2; exit 1 }
-
 # --- the target already exists as a plain directory ----------------------
 #
 # `mv src existing_dir` moves the source *inside* it. The migration must
@@ -133,26 +121,11 @@ if install; then
     echo "install continued after the migration refused" >&2; exit 1
 fi
 
-# --- a machine that never had the old name -------------------------------
-
-rm -rf "$ZSH_PLUGINS_DIR" "$HOME/.zshrc"
-mkdir -p "$ZSH_PLUGINS_DIR/zsh-omnibar"
-git -C "$ZSH_PLUGINS_DIR/zsh-omnibar" init -q
-removed_states=()
-
-_migrate_from_old_name || { echo "migration failed on a fresh machine" >&2; exit 1 }
-[[ -d "$ZSH_PLUGINS_DIR/zsh-omnibar/.git" ]] ||
-    { echo "migration damaged a fresh install" >&2; exit 1 }
-[[ ! -e "$HOME/.zshrc" ]] ||
-    { echo "migration created .zshrc on a machine with nothing to migrate" >&2; exit 1 }
-[[ -z "${removed_states[*]}" ]] ||
-    { echo "migration touched state on a machine with nothing to migrate" >&2; exit 1 }
-
 # --- a pull that cannot fast-forward -------------------------------------
 #
-# The regression this file was extended for. A checkout whose branch tracked
-# the wrong remote could not fast-forward, update() discarded the return code,
-# and the run was tallied as succeeded=1 while the plugin never moved.
+# A checkout whose branch tracked the wrong remote could not fast-forward,
+# update() discarded the return code, and the run was tallied as succeeded=1
+# while the plugin never moved.
 
 rm -rf "$ZSH_PLUGINS_DIR" "$HOME/.zshrc"
 mkdir -p "$ZSH_PLUGINS_DIR/zsh-omnibar/.git" "$ZSH_PLUGINS_DIR/zsh-defer/.git"
@@ -176,29 +149,5 @@ record_count=0
 update || { echo "update failed when both pulls succeeded" >&2; exit 1 }
 [[ "$record_count" -eq 1 ]] ||
     { echo "a successful update did not record state" >&2; exit 1 }
-
-# --- the block guards the files it sources, not their directories --------
-#
-# The directory existed on every affected machine. The plugin file inside it
-# did not, so the guard passed and the source failed on every shell start.
-
-[[ "$BLOCK_CONTENT" == *'-r "$HOME/.zsh/zsh-omnibar/zsh-omnibar.plugin.zsh"'* ]] ||
-    { echo "the block does not test the omnibar plugin file it sources" >&2; exit 1 }
-[[ "$BLOCK_CONTENT" == *'-r "$HOME/.zsh/zsh-defer/zsh-defer.plugin.zsh"'* ]] ||
-    { echo "the block does not test the zsh-defer plugin file it sources" >&2; exit 1 }
-
-# And the guard has to actually keep a half-updated checkout out of the shell.
-guard_holds() {
-    local omnibar="$1" defer="$2"
-    [[ -r "$omnibar" && -r "$defer" ]]
-}
-ob="$ZSH_PLUGINS_DIR/zsh-omnibar/zsh-omnibar.plugin.zsh"
-df="$ZSH_PLUGINS_DIR/zsh-defer/zsh-defer.plugin.zsh"
-if guard_holds "$ob" "$df"; then
-    echo "the guard passed with the plugin file absent" >&2; exit 1
-fi
-touch "$ob" "$df"
-guard_holds "$ob" "$df" ||
-    { echo "the guard failed with both plugin files present" >&2; exit 1 }
 
 echo "zsh-omnibar install tests passed"

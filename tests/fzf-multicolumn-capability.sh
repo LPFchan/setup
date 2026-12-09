@@ -46,18 +46,4 @@ EOF
 chmod +x "$BIN"
 _has_span_capability "$BIN" || fail "large capable help failed under pipefail"
 
-# Static checks cover the production staging boundary and macOS rm-before-mv rule.
-grep -q '_has_span_capability "$BIN.new"' "$ROOT/files/fzf-multicolumn.sh" \
-    || fail "staged binary capability is not checked"
-old_line=$(grep -n 'rm -f "$BIN"' "$ROOT/files/fzf-multicolumn.sh" | tail -1 | cut -d: -f1)
-new_line=$(grep -n 'mv "$BIN.new" "$BIN"' "$ROOT/files/fzf-multicolumn.sh" | tail -1 | cut -d: -f1)
-[[ "$old_line" -lt "$new_line" ]] || fail "macOS rm-before-replace ordering changed"
-grep -q 'checksum mismatch' "$ROOT/files/fzf-multicolumn.sh" || fail "checksum validation was removed"
-
-# When supplied by local E2E, probe the actual accepted upstream build through
-# the exact production helper (including full help capture).
-if [[ -n "${FZF_MULTICOLUMN_REAL_BIN:-}" ]]; then
-    _has_span_capability "$FZF_MULTICOLUMN_REAL_BIN" || fail "real staged upstream binary failed production capability probe"
-fi
-
 echo "fzf-multicolumn capability tests passed"

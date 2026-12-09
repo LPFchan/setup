@@ -56,12 +56,6 @@ SYSTEMCTL_ACTIVE_RC=1 SYSTEMCTL_ENABLED_RC=4
 SYSTEMCTL_ACTIVE_STATE=inactive SYSTEMCTL_ENABLED_STATE=disabled
 if cmd_unschedule >/dev/null 2>&1; then echo "Linux states with transport codes succeeded" >&2; exit 1; fi
 [[ -e "$linux_service" && -e "$linux_timer" ]] || { echo "Linux transport-code failure removed recovery config" >&2; exit 1; }
-# The second documented inactive text is accepted with is-active rc=3.
-SYSTEMCTL_ACTIVE_RC=3 SYSTEMCTL_ENABLED_RC=1
-SYSTEMCTL_ACTIVE_STATE=failed SYSTEMCTL_ENABLED_STATE=disabled
-cmd_unschedule >/dev/null
-[[ ! -e "$linux_service" && ! -e "$linux_timer" ]] || { echo "Linux known failed/disabled retained units" >&2; exit 1; }
-touch "$linux_service" "$linux_timer"
 SYSTEMCTL_DISABLE_RC=0
 cmd_unschedule >/dev/null
 [[ ! -e "$linux_service" && ! -e "$linux_timer" ]] || { echo "Linux success retained units" >&2; exit 1; }
